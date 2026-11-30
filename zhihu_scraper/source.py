@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from html import unescape
 from html.parser import HTMLParser
 from typing import Protocol
@@ -94,7 +94,8 @@ class ZhihuSource:
             f"{endpoint}?limit={page_size}&offset={offset}"
             f"&platform=desktop&sort_by=default&include={include}"
         )
-        yield from self._iter_payloads(
+        yield from iter_payloads(
+            self._client.get_json,
             endpoint=endpoint,
             first_url=first_url,
             page_size=page_size,
@@ -120,7 +121,8 @@ class ZhihuSource:
         column_token = _resolve_reference(column, TargetKind.COLUMN)
         endpoint = f"/api/v4/columns/{column_token}/items"
 
-        yield from self._iter_payloads(
+        yield from iter_payloads(
+            self._client.get_json,
             endpoint=endpoint,
             first_url=f"{endpoint}?limit={page_size}&offset=0",
             page_size=page_size,
@@ -137,91 +139,92 @@ class ZhihuSource:
             "独立视频 API",
         )
 
-    def _iter_payloads(
-        self,
-        *,
-        endpoint: str,
-        first_url: str,
-        page_size: int,
-        payload_label: str,
-    ) -> Iterator[Mapping[str, object]]:
-        if not 1 <= page_size <= 100:
-            raise ValueError("分页大小必须在 1 到 100 之间。")
 
-        current_url = first_url
-        visited_urls: set[str] = set()
-        seen_item_ids: set[str] = set()
-        stagnant_pages = 0
+def iter_payloads(
+    get_json: Callable[[str], object],
+    *,
+    endpoint: str,
+    first_url: str,
+    page_size: int,
+    payload_label: str,
+    item_identity: Callable[[Mapping[str, object]], str] | None = None,
+) -> Iterator[Mapping[str, object]]:
+    """Traverse one trusted list endpoint in order, rejecting pagination loops."""
 
-        while True:
-            if current_url in visited_urls:
-                raise PaginationLoopError(
-                    f"{payload_label}分页返回了重复地址，已停止以避免无限循环。"
-                )
-            visited_urls.add(current_url)
+    if not 1 <= page_size <= 100:
+        raise ValueError("分页大小必须在 1 到 100 之间。")
 
-            page = _require_mapping(
-                self._client.get_json(current_url),
-                payload_label,
-            )
-            raw_data = page.get("data")
-            if not isinstance(raw_data, list):
-                raise InvalidZhihuPayloadError(f"{payload_label}的 data 字段必须是列表。")
-            new_items = 0
-            for index, item in enumerate(raw_data):
-                if not isinstance(item, Mapping):
-                    raise InvalidZhihuPayloadError(f"{payload_label}第 {index + 1} 项必须是对象。")
-                raw_id = item.get("id")
-                stable_id = (
-                    str(raw_id).strip()
-                    if isinstance(raw_id, (str, int)) and not isinstance(raw_id, bool)
-                    else ""
-                )
-                if not stable_id:
-                    raise InvalidZhihuPayloadError(
-                        f"{payload_label}第 {index + 1} 项缺少有效 ID，无法判断分页进展。"
-                    )
-                if stable_id in seen_item_ids:
-                    continue
-                seen_item_ids.add(stable_id)
-                new_items += 1
-                yield dict(item)
+    identify_item = item_identity or _payload_identity
+    current_url = first_url
+    visited_urls: set[str] = set()
+    seen_item_ids: set[str] = set()
+    stagnant_pages = 0
 
-            raw_paging = page.get("paging", {})
-            if not isinstance(raw_paging, Mapping):
-                raise InvalidZhihuPayloadError(f"{payload_label}的 paging 字段必须是对象。")
-            raw_is_end = raw_paging.get("is_end")
-            if raw_is_end is not None and not isinstance(raw_is_end, bool):
+    while True:
+        if current_url in visited_urls:
+            raise PaginationLoopError(f"{payload_label}分页返回了重复地址，已停止以避免无限循环。")
+        visited_urls.add(current_url)
+
+        page = _require_mapping(
+            get_json(current_url),
+            payload_label,
+        )
+        raw_data = page.get("data")
+        if not isinstance(raw_data, list):
+            raise InvalidZhihuPayloadError(f"{payload_label}的 data 字段必须是列表。")
+        new_items = 0
+        for index, item in enumerate(raw_data):
+            if not isinstance(item, Mapping):
+                raise InvalidZhihuPayloadError(f"{payload_label}第 {index + 1} 项必须是对象。")
+            stable_id = identify_item(item)
+            if not stable_id:
                 raise InvalidZhihuPayloadError(
-                    f"{payload_label}的 paging.is_end 字段必须是布尔值。"
+                    f"{payload_label}第 {index + 1} 项缺少有效 ID，无法判断分页进展。"
                 )
-            if raw_is_end is True:
-                return
-
-            raw_next = raw_paging.get("next")
-            if raw_next is not None and not isinstance(raw_next, str):
-                raise InvalidZhihuPayloadError(f"{payload_label}的 paging.next 字段必须是链接。")
-            next_url = raw_next.strip() if isinstance(raw_next, str) else ""
-            if raw_is_end is None and not next_url and len(raw_data) < page_size:
-                return
-
-            # A shifting feed can overlap one whole page. Persistent lack of
-            # new content is a loop even when each next URL has a new cursor.
-            stagnant_pages = stagnant_pages + 1 if new_items == 0 else 0
-            if stagnant_pages >= 2:
-                raise PaginationLoopError(
-                    f"{payload_label}连续两页没有新增内容，已停止以避免无限循环。"
-                )
-
-            if next_url:
-                current_url = _validate_next_url(next_url, endpoint)
+            if stable_id in seen_item_ids:
                 continue
+            seen_item_ids.add(stable_id)
+            new_items += 1
+            yield dict(item)
 
-            if not raw_data:
-                raise PaginationLoopError(
-                    f"{payload_label}返回空页但仍标记为未结束，无法继续分页。"
-                )
-            current_url = _advance_numeric_offset(current_url, len(raw_data), payload_label)
+        raw_paging = page.get("paging", {})
+        if not isinstance(raw_paging, Mapping):
+            raise InvalidZhihuPayloadError(f"{payload_label}的 paging 字段必须是对象。")
+        raw_is_end = raw_paging.get("is_end")
+        if raw_is_end is not None and not isinstance(raw_is_end, bool):
+            raise InvalidZhihuPayloadError(f"{payload_label}的 paging.is_end 字段必须是布尔值。")
+        if raw_is_end is True:
+            return
+
+        raw_next = raw_paging.get("next")
+        if raw_next is not None and not isinstance(raw_next, str):
+            raise InvalidZhihuPayloadError(f"{payload_label}的 paging.next 字段必须是链接。")
+        next_url = raw_next.strip() if isinstance(raw_next, str) else ""
+        if raw_is_end is None and not next_url and len(raw_data) < page_size:
+            return
+
+        # A shifting feed can overlap one whole page. Persistent lack of
+        # new content is a loop even when each next URL has a new cursor.
+        stagnant_pages = stagnant_pages + 1 if new_items == 0 else 0
+        if stagnant_pages >= 2:
+            raise PaginationLoopError(
+                f"{payload_label}连续两页没有新增内容，已停止以避免无限循环。"
+            )
+
+        if next_url:
+            current_url = _validate_next_url(next_url, endpoint)
+            continue
+
+        if not raw_data:
+            raise PaginationLoopError(f"{payload_label}返回空页但仍标记为未结束，无法继续分页。")
+        current_url = _advance_numeric_offset(current_url, len(raw_data), payload_label)
+
+
+def _payload_identity(item: Mapping[str, object]) -> str:
+    identifier = item.get("id")
+    if isinstance(identifier, (str, int)) and not isinstance(identifier, bool):
+        return str(identifier).strip()
+    return ""
 
 
 def extract_article_payload(
