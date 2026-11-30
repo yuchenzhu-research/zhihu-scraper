@@ -86,12 +86,22 @@ def _parse_block_children(
 ) -> list[Block]:
     blocks: list[Block] = []
     loose_inlines: list[Inline] = []
+    loose_formula_images: list[InlineFormula] = []
 
     def flush_loose_text() -> None:
         normalized = _trim_inline_edges(loose_inlines)
-        if _has_visible_inline(normalized):
+        # A run made up entirely of bare equation images represents display math.
+        if loose_formula_images and loose_formula_images == [
+            inline
+            for inline in normalized
+            if not isinstance(inline, LineBreak)
+            and (not isinstance(inline, Text) or inline.text.strip())
+        ]:
+            blocks.extend(FormulaBlock(formula.tex) for formula in loose_formula_images)
+        elif _has_visible_inline(normalized):
             blocks.append(Paragraph(tuple(normalized)))
         loose_inlines.clear()
+        loose_formula_images.clear()
 
     for node in nodes:
         if isinstance(node, NavigableString):
@@ -146,12 +156,15 @@ def _parse_block_children(
             flush_loose_text()
             blocks.append(Divider())
         elif name == "img":
-            flush_loose_text()
             formula = _formula_from_node(node)
             if formula:
-                blocks.append(FormulaBlock(_normalize_formula(formula)))
-            elif media := _media_from_image(node):
-                blocks.append(MediaBlock(media))
+                inline_formula = InlineFormula(_normalize_formula(formula))
+                loose_inlines.append(inline_formula)
+                loose_formula_images.append(inline_formula)
+            else:
+                flush_loose_text()
+                if media := _media_from_image(node):
+                    blocks.append(MediaBlock(media))
         elif name in _BLOCK_TAGS:
             flush_loose_text()
             blocks.extend(_parse_block_children(node.children, base_url=base_url))

@@ -3,6 +3,8 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 from zhihu_scraper.archive import LocalArchive
 from zhihu_scraper.content import parse_rich_text
 from zhihu_scraper.domain import Article, Author, CodeBlock, CodeSpan, Paragraph, Text
@@ -63,6 +65,48 @@ class RichContentRenderingTests(unittest.TestCase):
             self.assertNotIn('<img src="https://pic.example', html)
             self.assertNotIn("shouldNotSurvive", html)
             self.assertTrue((receipt.entry_directory / "assets" / "archive.css").is_file())
+
+    def test_direct_formula_images_preserve_inline_and_display_layout(self):
+        theta = '<img src="https://www.zhihu.com/equation?tex=%5Ctheta" eeimg="1">'
+        display = '<img src="https://www.zhihu.com/equation?tex=x%5E2" eeimg="1">'
+        another_display = '<img src="https://www.zhihu.com/equation?tex=y%5E2" eeimg="1">'
+        article = Article(
+            id="loose-formulas",
+            title="行内与独立公式",
+            source_url="https://zhuanlan.zhihu.com/p/loose-formulas",
+            author=Author(id=None, name="作者"),
+            published_at=None,
+            blocks=parse_rich_text(
+                f"""
+                <blockquote>Theorem 1:<br>参数 {theta} 未知</blockquote>
+                <ul><li>估计 {theta} 的值</li></ul>
+                <blockquote>
+                    {display}
+                </blockquote>
+                <blockquote>{display}<br>{another_display}</blockquote>
+                <blockquote><span class="ztext-math" data-tex="z"></span></blockquote>
+                变量 {theta} 是实数
+                """
+            ),
+        )
+
+        markdown = MarkdownRenderer().render(article)
+        rendered_html = BeautifulSoup(HtmlRenderer().render(article), "html.parser")
+
+        self.assertIn("> Theorem 1:  \n" r"> 参数 $\theta$ 未知", markdown)
+        self.assertIn(r"- 估计 $\theta$ 的值", markdown)
+        self.assertIn("> $$\n> x^2\n> $$", markdown)
+        self.assertIn("> $$\n> y^2\n> $$", markdown)
+        self.assertIn("> $z$", markdown)
+        self.assertIn(r"变量 $\theta$ 是实数", markdown)
+        self.assertEqual(markdown.count("$$"), 6)
+
+        for selector in ("blockquote > p > span", "li > p > span", "article > p > span"):
+            with self.subTest(selector=selector):
+                math = rendered_html.select_one(f'{selector} > math[display="inline"]')
+                self.assertIsNotNone(math)
+        self.assertEqual(len(rendered_html.select('math[display="block"]')), 3)
+        self.assertEqual(len(rendered_html.select('blockquote > div > math[display="block"]')), 3)
 
     def test_malformed_formula_falls_back_to_escaped_tex(self):
         article = Article(
