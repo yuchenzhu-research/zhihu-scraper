@@ -75,10 +75,16 @@ class BulkArchive:
         self._saved = 0
         self._reused = 0
         self._failures: list[BulkFailure] = []
+        self._outcomes: dict[str, str] = {}
 
     def run(self, urls: Iterable[str]) -> BulkArchiveReport:
         receipts: list[ArchiveReceipt] = []
         seen: set[tuple[str, str]] = set()
+        catalogs = {
+            TargetKind.COLLECTION: self._collection,
+            TargetKind.COLUMN: self._column,
+            TargetKind.AUTHOR: self._author,
+        }
         for url in urls:
             try:
                 target = route_zhihu_url(url)
@@ -86,19 +92,17 @@ class BulkArchive:
                 if identity in seen:
                     continue
                 seen.add(identity)
-                if target.kind is TargetKind.COLLECTION:
-                    receipts.append(self._collection(target))
-                elif target.kind is TargetKind.COLUMN:
-                    receipts.append(self._column(target))
-                elif target.kind is TargetKind.AUTHOR:
-                    receipts.append(self._author(target))
+                if writer := catalogs.get(target.kind):
+                    receipts.append(writer(target))
+                    self._outcomes[target.canonical_url] = "目录已保存"
                 elif (receipt := self._save(target)[0]) is not None:
                     receipts.append(receipt)
-            except (AuthenticationError, RateLimitError, RetryWaitError):
+            except (AuthenticationError, RateLimitError, RetryWaitError) as error:
+                self._record_failure(url, error)
                 self._finish(receipts, interrupted=True)
                 raise
             except Exception as error:
-                self._failures.append(BulkFailure(url, _failure_reason(error)))
+                self._record_failure(url, error)
             except KeyboardInterrupt:
                 self._finish(receipts, interrupted=True)
                 raise
@@ -117,13 +121,19 @@ class BulkArchive:
             "",
         ]
         lines.extend(
-            f"- {_markdown_single_line(failure.source)}：{_markdown_single_line(failure.reason)}"
-            for failure in self._failures
+            f"- {_markdown_single_line(source)}：{_markdown_single_line(result)}"
+            for source, result in self._outcomes.items()
         )
         _atomic_write_text(path, "\n".join(lines) + "\n")
         return BulkArchiveReport(
             tuple(receipts), self._saved, self._reused, tuple(self._failures), path
         )
+
+    def _record_failure(self, url: str, error: Exception) -> str:
+        reason = _failure_reason(error)
+        self._failures.append(BulkFailure(url, reason))
+        self._outcomes[url] = f"失败 · {reason}"
+        return reason
 
     def _collection(self, target: ZhihuTarget) -> ArchiveReceipt:
         source = CollectionSource(self._client)
@@ -215,6 +225,7 @@ class BulkArchive:
             and old_revision.updated_at == updated_at.isoformat()
         ):
             self._reused += 1
+            self._outcomes[target.canonical_url] = "已复用"
             self._completed[identity] = (existing, "")
             return existing, ""
 
@@ -235,14 +246,15 @@ class BulkArchive:
         except (AuthenticationError, RateLimitError, RetryWaitError):
             raise
         except Exception as error:
-            reason = _failure_reason(error)
-            self._failures.append(BulkFailure(target.canonical_url, reason))
+            reason = self._record_failure(target.canonical_url, error)
             self._completed[identity] = (existing, reason)
         else:
             if report.receipt is existing:
                 self._reused += 1
+                self._outcomes[target.canonical_url] = "已复用"
             else:
                 self._saved += 1
+                self._outcomes[target.canonical_url] = "已保存"
             if (
                 revision is not None
                 and not report.media_failures

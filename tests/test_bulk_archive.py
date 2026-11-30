@@ -128,7 +128,9 @@ def test_cli_link_file_continues_after_invalid_url(tmp_path: Path):
             run_cli(["fetch", "--from-file", str(link_file), "-o", str(output), "--no-media"]) == 1
         )
     assert (output / "共同文章" / "共同文章.md").is_file()
-    assert "example.org" in (output / "链接归档进度.md").read_text(encoding="utf-8")
+    progress = (output / "链接归档进度.md").read_text(encoding="utf-8")
+    assert "example.org/not-zhihu：失败" in progress
+    assert "https://zhuanlan.zhihu.com/p/7：已保存" in progress
 
 
 def test_author_cli_filters_share_body_with_collection(tmp_path: Path):
