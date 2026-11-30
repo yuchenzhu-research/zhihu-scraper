@@ -28,6 +28,8 @@ print(report.receipt.entry_directory)
 - 批量保存开始后发生异常时，可从 `BatchArchiveInterruptedError.completed` 和 `receipt.entry_directory` 找到已写入的结果。`progress_saved` 表示中断时是否成功更新了 `receipt.progress_path`。按 `Ctrl+C` 取消时仍会收到 `KeyboardInterrupt`。
 - 问题归档可传入 `offset=9980`，其中 `9980` 是示例，实际值应来自知乎分页请求。使用原有输出目录并启用 Markdown、关闭 HTML 和 PDF。续抓会按回答 ID 跳过已保存的片段，把新回答和索引分别写到 `回答片段/` 与 `续抓进度.md`。需要完整合并文档时，用默认的 `offset=0` 运行。
 
+多链接调用使用 `archive_urls(urls, settings)`。同一输出根目录内，批量收藏夹和专栏的索引通过相对链接共用单篇正文。返回值列出目录、保存和复用数量及失败条目。可读进度及版本记录随归档根目录保存。
+
 ### 测试与扩展
 
 `build_workflow()` 可注入 HTTP 客户端、浏览器工厂和归档器。自定义归档器通过 `archive()` 返回 `ArchiveReceipt`，提供输出路径与媒体失败信息。批量归档器还需实现 `begin_batch(target, offset=0)`，返回提供 `write_item`、`finish` 和 `interrupt` 的会话。续抓时，工作流使用会话的 `saved_item_ids` 跳过已保存的回答。模块职责和参考项目见[架构说明](ARCHITECTURE.md)。

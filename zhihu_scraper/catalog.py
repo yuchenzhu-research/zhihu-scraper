@@ -17,7 +17,7 @@ from .platform import RuntimePlatform
 from .render import HtmlRenderer, _html_document, _html_link, _markdown_link, _markdown_single_line
 from .settings import ArchiveSettings
 
-_CATALOG_NAMES = {"collection": "收藏夹", "author": "作者"}
+_CATALOG_NAMES = {"collection": "收藏夹", "column": "专栏", "author": "作者"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +31,7 @@ class CatalogEntry:
 def write_catalog(
     settings: ArchiveSettings,
     *,
-    kind: Literal["collection", "author"],
+    kind: Literal["collection", "column", "author"],
     catalog_id: str,
     title: str,
     source_url: str,

@@ -60,7 +60,10 @@ def build_parser() -> argparse.ArgumentParser:
     subcommands = parser.add_subparsers(dest="command", required=True)
 
     fetch = subcommands.add_parser("fetch", help="抓取并归档知乎链接")
-    fetch.add_argument("url", nargs="+", help="知乎链接，可一次传入多个收藏夹链接")
+    fetch.add_argument("url", nargs="*", help="一个或多个知乎链接")
+    fetch.add_argument("--from-file", type=Path, help="读取 UTF-8 链接清单，每行一个链接")
+    fetch.add_argument("--incremental", action="store_true", help="单链接使用增量归档")
+    fetch.add_argument("--refresh", action="store_true", help="本轮重新归档已保存的正文")
     _settings_argument(fetch)
     output_options = fetch.add_argument_group("输出选项")
     output_options.add_argument("-o", "--output", type=Path, help="覆盖本次保存目录")
@@ -183,11 +186,27 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
         if arguments.cdp is not None:
             settings = replace(settings, cdp_url=arguments.cdp)
 
-        urls = arguments.url
-        if len(urls) > 1 or _is_collection_url(urls[0]):
+        urls = list(arguments.url)
+        if arguments.from_file is not None:
+            urls.extend(
+                line
+                for raw_line in arguments.from_file.read_text(encoding="utf-8-sig").splitlines()
+                if (line := raw_line.strip()) and not line.startswith("#")
+            )
+        if not urls:
+            raise ValueError("请提供知乎链接或非空的 --from-file 链接清单。")
+        if (
+            len(urls) > 1
+            or arguments.from_file is not None
+            or arguments.incremental
+            or arguments.refresh
+            or _is_collection_url(urls[0])
+        ):
             if arguments.offset:
                 raise ValueError("非零 offset 仅支持单个问题链接。")
-            bulk_report = archive_urls(urls, settings, progress=_print_batch_progress)
+            bulk_report = archive_urls(
+                urls, settings, progress=_print_batch_progress, refresh=arguments.refresh
+            )
             _print_bulk_report(bulk_report)
             return int(bool(bulk_report.failures))
         report = archive_url(
@@ -225,6 +244,7 @@ def _print_bulk_report(report: BulkArchiveReport) -> None:
             if path is not None:
                 print(f"归档：{path}")
     print(f"已保存 {report.saved} 项，复用 {report.reused} 项，失败 {len(report.failures)} 项。")
+    print(f"进度记录：{report.progress_path}")
     for failure in report.failures:
         print(f"- {failure.source}：{failure.reason}", file=sys.stderr)
 

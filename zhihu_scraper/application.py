@@ -179,7 +179,13 @@ class ArchiveWorkflow:
         self._used_browser = False
         self._closed = False
 
-    def run(self, raw_url: str, *, offset: int = 0) -> ArchiveReport:
+    def run(
+        self,
+        raw_url: str,
+        *,
+        offset: int = 0,
+        reuse: Callable[[ArchiveTarget], ArchiveReceipt | None] | None = None,
+    ) -> ArchiveReport:
         if self._closed:
             raise RuntimeError("Archive workflow is closed.")
         self._used_browser = False
@@ -207,8 +213,12 @@ class ArchiveWorkflow:
                 receipt = self._batch.finish(target)
                 self._emit_progress("completed")
             else:
-                target = self._enrich(target)
-                receipt = self._sink.archive(target)
+                existing = reuse(target) if reuse is not None else None
+                if existing is None:
+                    target = self._enrich(target)
+                    receipt = self._sink.archive(target)
+                else:
+                    receipt = existing
         except BaseException as error:
             if self._batch is None:
                 raise

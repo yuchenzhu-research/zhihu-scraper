@@ -87,6 +87,8 @@ Run `uv run zhihu --help` to see the available commands, or `uv run zhihu fetch 
 
 Pass multiple collection URLs in one command, for example `uv run zhihu fetch --html COLLECTION_A COLLECTION_B`. Open the individual indexes under `收藏夹/`. Identical articles and answers share one copy within the output root. Move the whole root to keep the links working. Access to private collections uses the configured login session.
 
+Run `uv run zhihu fetch --from-file links.txt` with one URL per line in a UTF-8 file. Collections, columns and other supported links can be mixed. Use `--incremental` for a single column to index it under `专栏/` and share article files with collections. Reruns retry failures and update changed documents while keeping existing copies for unavailable items. See `链接归档进度.md` for results and `归档状态.json` for revision metadata. Use `--refresh` to regenerate content.
+
 <a name="login"></a>
 
 ## Sign in and store cookies

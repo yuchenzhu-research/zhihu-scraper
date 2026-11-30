@@ -4,14 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Protocol
 
 from .application import ArchiveReport
-from .archive import ArchiveReceipt, LocalArchive
+from .archive import ArchiveReceipt, LocalArchive, _atomic_write_text
+from .archive_state import ArchiveRevision, ArchiveState
 from .catalog import CatalogEntry, write_catalog
-from .collection_source import CollectionSource, _JsonClient
+from .collection_source import CollectionSource
+from .domain import ArchiveTarget
 from .http import AuthenticationError, RateLimitError, ZhihuHttpError
+from .normalize import _utc_datetime, normalize_column
+from .render import _markdown_single_line
 from .retry import RetryWaitError
 from .settings import ArchiveSettings
+from .source import ZhihuSource, _PayloadClient
 from .urls import TargetKind, UnsupportedZhihuUrlError, ZhihuTarget, route_zhihu_url
 
 
@@ -27,6 +35,13 @@ class BulkArchiveReport:
     saved: int
     reused: int
     failures: tuple[BulkFailure, ...]
+    progress_path: Path
+
+
+class ArchiveRunner(Protocol):
+    def __call__(
+        self, raw_url: str, *, reuse: Callable[[ArchiveTarget], ArchiveReceipt | None] | None = None
+    ) -> ArchiveReport: ...
 
 
 class BulkArchive:
@@ -34,14 +49,17 @@ class BulkArchive:
         self,
         settings: ArchiveSettings,
         *,
-        client: _JsonClient,
-        archive: Callable[[str], ArchiveReport],
+        client: _PayloadClient,
+        archive: ArchiveRunner,
         storage: LocalArchive,
+        refresh: bool = False,
     ) -> None:
         self._settings = settings
         self._client = client
         self._archive = archive
         self._existing = storage.existing_documents()
+        self._state = ArchiveState(settings)
+        self._refresh = refresh or settings.comments
         self._completed: dict[tuple[str, str], tuple[ArchiveReceipt | None, str]] = {}
         self._saved = 0
         self._reused = 0
@@ -57,14 +75,42 @@ class BulkArchive:
                 if identity in seen:
                     continue
                 seen.add(identity)
-                if target.kind is not TargetKind.COLLECTION:
-                    raise UnsupportedZhihuUrlError("多链接归档当前只接受收藏夹。")
-                receipts.append(self._collection(target))
+                if target.kind is TargetKind.COLLECTION:
+                    receipts.append(self._collection(target))
+                elif target.kind is TargetKind.COLUMN:
+                    receipts.append(self._column(target))
+                elif (receipt := self._save(target)[0]) is not None:
+                    receipts.append(receipt)
             except (AuthenticationError, RateLimitError, RetryWaitError):
+                self._finish(receipts, interrupted=True)
                 raise
             except Exception as error:
                 self._failures.append(BulkFailure(url, _failure_reason(error)))
-        return BulkArchiveReport(tuple(receipts), self._saved, self._reused, tuple(self._failures))
+            except KeyboardInterrupt:
+                self._finish(receipts, interrupted=True)
+                raise
+        return self._finish(receipts)
+
+    def _finish(
+        self, receipts: list[ArchiveReceipt], *, interrupted: bool = False
+    ) -> BulkArchiveReport:
+        self._state.save()
+        path = self._settings.output_dir / "链接归档进度.md"
+        status = "已中断" if interrupted else "已结束"
+        lines = [
+            "# 链接归档进度",
+            "",
+            f"{status}。已保存 {self._saved} 项，复用 {self._reused} 项，失败 {len(self._failures)} 项。",
+            "",
+        ]
+        lines.extend(
+            f"- {_markdown_single_line(failure.source)}：{_markdown_single_line(failure.reason)}"
+            for failure in self._failures
+        )
+        _atomic_write_text(path, "\n".join(lines) + "\n")
+        return BulkArchiveReport(
+            tuple(receipts), self._saved, self._reused, tuple(self._failures), path
+        )
 
     def _collection(self, target: ZhihuTarget) -> ArchiveReceipt:
         source = CollectionSource(self._client)
@@ -74,7 +120,7 @@ class BulkArchive:
             receipt = None
             status = "暂不支持或条目不可用"
             if item.target is not None:
-                receipt, status = self._save(item.target)
+                receipt, status = self._save(item.target, updated_at=item.updated_at)
             entries.append(CatalogEntry(item.title, item.source_url, receipt, status))
         return write_catalog(
             self._settings,
@@ -85,25 +131,83 @@ class BulkArchive:
             entries=entries,
         )
 
-    def _save(self, target: ZhihuTarget) -> tuple[ArchiveReceipt | None, str]:
+    def _column(self, target: ZhihuTarget) -> ArchiveReceipt:
+        source = ZhihuSource(self._client)
+        column = normalize_column(
+            source.fetch_column_payload(target), source_url=target.canonical_url
+        )
+        entries: list[CatalogEntry] = []
+        for item in source.iter_column_article_payloads(target, page_size=self._settings.page_size):
+            identifier = str(item.get("id", ""))
+            if not identifier.isascii() or not identifier.isdigit():
+                raise ValueError("专栏条目缺少有效的文章 ID。")
+            article = route_zhihu_url(f"https://zhuanlan.zhihu.com/p/{identifier}")
+            updated_at = _utc_datetime(item.get("updated") or item.get("updated_at"))
+            receipt, status = self._save(article, updated_at=updated_at)
+            title = str(item.get("title") or article.canonical_url)
+            entries.append(CatalogEntry(title, article.canonical_url, receipt, status))
+        return write_catalog(
+            self._settings,
+            kind="column",
+            catalog_id=column.token,
+            title=column.title,
+            source_url=target.canonical_url,
+            entries=entries,
+        )
+
+    def _save(
+        self, target: ZhihuTarget, *, updated_at: datetime | None = None
+    ) -> tuple[ArchiveReceipt | None, str]:
         identity = (target.kind.value, target.content_id)
         if identity in self._completed:
             return self._completed[identity]
-        if existing := self._existing.get(identity):
+        key = ":".join(identity)
+        existing = self._existing.get(identity)
+        old_revision = self._state.get(key)
+        if (
+            not self._refresh
+            and existing is not None
+            and old_revision is not None
+            and updated_at is not None
+            and old_revision.options == self._state.options
+            and old_revision.updated_at == updated_at.isoformat()
+        ):
             self._reused += 1
             self._completed[identity] = (existing, "")
             return existing, ""
+
+        revision: ArchiveRevision | None = None
+
+        def reuse(normalized: ArchiveTarget) -> ArchiveReceipt | None:
+            timestamp = updated_at or getattr(normalized, "updated_at", None)
+            revision_value = self._state.revision(normalized, timestamp)
+            nonlocal revision
+            revision = revision_value
+            return existing if not self._refresh and revision_value == old_revision else None
+
         try:
-            receipt = self._archive(target.canonical_url).receipt
+            report = self._archive(
+                target.canonical_url,
+                reuse=reuse if target.kind is not TargetKind.QUESTION else None,
+            )
         except (AuthenticationError, RateLimitError, RetryWaitError):
             raise
         except Exception as error:
             reason = _failure_reason(error)
             self._failures.append(BulkFailure(target.canonical_url, reason))
-            self._completed[identity] = (None, reason)
+            self._completed[identity] = (existing, reason)
         else:
-            self._saved += 1
-            self._completed[identity] = (receipt, "")
+            if report.receipt is existing:
+                self._reused += 1
+            else:
+                self._saved += 1
+            if (
+                revision is not None
+                and not report.media_failures
+                and not report.embedded_video_warnings
+            ):
+                self._state.pending[key] = revision
+            self._completed[identity] = (report.receipt, "")
         return self._completed[identity]
 
 

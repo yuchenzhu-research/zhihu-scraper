@@ -87,6 +87,8 @@ python -m playwright install chromium
 
 一次可傳入多個收藏夾連結，例如 `uv run zhihu fetch --html COLLECTION_A COLLECTION_B`。在 `收藏夹/` 下開啟各夾目錄。同一輸出根目錄中的相同文章或回答共用一份內文；移動時請帶上整個封存根目錄。可存取的私密收藏夾使用已設定的登入工作階段。
 
+例如 `uv run zhihu fetch --from-file links.txt`。清單為 UTF-8，每行一個連結，可混合收藏夾、專欄和其他已支援的連結。單一專欄也可加 `--incremental`，將目錄寫入 `专栏/`，內文與收藏夾共用。重跑會保留既有內文、重試失敗項目並更新有變更的內文。結果與版本記錄分別寫入 `链接归档进度.md` 和 `归档状态.json`。需重新匯出正文時加 `--refresh`。
+
 <a name="login"></a>
 
 ## 登入與 Cookie

@@ -129,16 +129,17 @@ def archive_urls(
     settings: ArchiveSettings | None = None,
     *,
     progress: Callable[[BatchProgress], None] | None = None,
+    refresh: bool = False,
 ) -> BulkArchiveReport:
-    """Archive multiple collections into one shared archive directory."""
+    """Archive a list of Zhihu links into one shared archive directory."""
     effective = settings or ArchiveSettings()
     storage = LocalArchive.from_settings(effective)
     client = _http_client(effective, _configured_cookies(effective))
     try:
         with build_workflow(effective, client=client, sink=storage, progress=progress) as workflow:
-            return BulkArchive(effective, client=client, archive=workflow.run, storage=storage).run(
-                urls
-            )
+            return BulkArchive(
+                effective, client=client, archive=workflow.run, storage=storage, refresh=refresh
+            ).run(urls)
     finally:
         client.close()
 

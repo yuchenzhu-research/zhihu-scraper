@@ -87,6 +87,8 @@ Linux 上需要一并安装系统库时，使用 `python -m playwright install -
 
 一次可传入多个收藏夹链接，例如 `uv run zhihu fetch --html COLLECTION_A COLLECTION_B`。在 `收藏夹/` 下打开各夹目录。同一个输出根目录内，相同文章或回答共用一份正文；移动时请带上整个归档根目录。可访问的私密收藏夹使用已配置的登录会话。
 
+例如 `uv run zhihu fetch --from-file links.txt`。清单为 UTF-8，每行一个链接，可混合收藏夹、专栏和其他已支持的链接。单个专栏也可加 `--incremental`，将目录写入 `专栏/`，正文与收藏夹共用。重跑同一清单会保留旧正文、重新尝试失败项并更新有改动的正文。结果见 `链接归档进度.md`，版本记录见 `归档状态.json`。需要重新导出正文时加 `--refresh`。
+
 <a name="login"></a>
 
 ## 登录与 Cookie
