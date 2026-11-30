@@ -41,7 +41,7 @@
 
 HTML、PDF 和评论默认关闭，不属于普通抓取。只有 `--html` 或 `html = true` 才生成离线 HTML；只有 `--pdf` 或 `pdf = true` 才生成 PDF；只有 `--comments` 或 `comments = true` 才会抓取最多 10 条一级评论及每条最多 10 条二级回复，不足时保存全部。
 
-项目不提供 SQLite、其他数据库、原始 JSON、搜索索引或知识图谱。归档内容只由 Markdown、媒体和按需生成的 HTML/本地样式、PDF 组成。
+正文归档由 Markdown、媒体和按需生成的 HTML/本地样式、PDF 组成。批量更新另保存同目录的进度和版本元数据。
 
 ## 4. 输出结构
 
