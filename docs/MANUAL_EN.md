@@ -135,7 +135,7 @@ Use `--cdp` or `browser.cdp_url` to connect to a local browser with remote debug
 
 The default destination is `知乎归档/` in the current directory. Each target gets its own folder with its main document and any media downloaded to `media/`. A complete question archive combines the answers into one document. A column archive contains an index and saves the articles in `内容/`. Move the whole folder to keep relative links working.
 
-Markdown, HTML, and PDF keep inline formulas in the same paragraph as the surrounding text in block quotes and list items.
+Markdown, HTML, and PDF support Zhihu's equation images and `data-eeimg` markup. Inline formulas stay in the same paragraph as the surrounding text in block quotes and list items.
 
 - **Markdown** preserves the structure of the content and the original TeX.
 - **Media** remain source links if downloads are disabled or an optional download fails. If a standalone video's main file fails to download, the command reports an error.

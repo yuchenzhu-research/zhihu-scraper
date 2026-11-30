@@ -108,6 +108,37 @@ class RichContentRenderingTests(unittest.TestCase):
         self.assertEqual(len(rendered_html.select('math[display="block"]')), 3)
         self.assertEqual(len(rendered_html.select('blockquote > div > math[display="block"]')), 3)
 
+    def test_data_eeimg_spans_preserve_inline_and_display_formulas(self):
+        article = Article(
+            id="span-formulas",
+            title="新版公式",
+            source_url="https://zhuanlan.zhihu.com/p/span-formulas",
+            author=Author(id=None, name="作者"),
+            published_at=None,
+            blocks=parse_rich_text(
+                r"""
+                <p>能量 <span data-eeimg="1" data-tex="E=mc^2"></span> 守恒</p>
+                <blockquote>参数 <span data-eeimg="1" alt="x^2"></span> 未知</blockquote>
+                <p><span class="ztext-math" data-eeimg="1" data-tex="y^2"></span></p>
+                <div><span data-eeimg="2" data-tex="\[a^2+b^2=c^2\]"></span></div>
+                <p>推导<span data-eeimg="2" data-tex="x=y"></span>结论</p>
+                <ul><li><span data-eeimg="2" data-tex="z^2"></span></li></ul>
+                """
+            ),
+        )
+
+        markdown = MarkdownRenderer().render(article)
+        rendered_html = BeautifulSoup(HtmlRenderer().render(article), "html.parser")
+
+        self.assertIn("能量 $E=mc^2$ 守恒", markdown)
+        self.assertIn("> 参数 $x^2$ 未知", markdown)
+        self.assertIn("\n\n$y^2$\n\n", markdown)
+        self.assertIn("$$\na^2+b^2=c^2\n$$", markdown)
+        self.assertIn("推导\n\n$$\nx=y\n$$\n\n结论", markdown)
+        self.assertEqual(len(rendered_html.select('p > span > math[display="inline"]')), 3)
+        self.assertEqual(len(rendered_html.select('div > math[display="block"]')), 3)
+        self.assertIsNotNone(rendered_html.select_one('li > div > math[display="block"]'))
+
     def test_malformed_formula_falls_back_to_escaped_tex(self):
         article = Article(
             id="malformed-formula",

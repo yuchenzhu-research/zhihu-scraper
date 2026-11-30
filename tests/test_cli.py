@@ -134,7 +134,7 @@ class NewCommandLineTests(unittest.TestCase):
             run_cli(["--version"])
 
         self.assertEqual(0, raised.exception.code)
-        self.assertEqual("zhihu 4.0.0", output.getvalue().strip())
+        self.assertEqual("zhihu 4.1.0", output.getvalue().strip())
 
     def test_fetch_applies_command_overrides_and_prints_readable_paths(self):
         receipt = ArchiveReceipt(

@@ -116,6 +116,9 @@ def _parse_block_children(
         if video := _video_from_node(node, base_url=base_url):
             flush_loose_text()
             blocks.append(video)
+        elif formula := _display_span_formula(node):
+            flush_loose_text()
+            blocks.append(FormulaBlock(_normalize_formula(formula)))
         elif name == "p":
             flush_loose_text()
             blocks.extend(_parse_paragraph(node, base_url=base_url))
@@ -191,16 +194,21 @@ def _parse_paragraph(node: Tag, *, base_url: str) -> list[Block]:
         inlines.clear()
 
     for child in node.children:
-        if isinstance(child, Tag) and (video := _video_from_node(child, base_url=base_url)):
-            flush_inlines()
-            blocks.append(video)
-            continue
-        if isinstance(child, Tag) and child.name == "img" and not _formula_from_node(child):
-            flush_inlines()
-            media = _media_from_image(child)
-            if media:
-                blocks.append(MediaBlock(media))
-            continue
+        if isinstance(child, Tag):
+            if video := _video_from_node(child, base_url=base_url):
+                flush_inlines()
+                blocks.append(video)
+                continue
+            if formula := _display_span_formula(child):
+                flush_inlines()
+                blocks.append(FormulaBlock(_normalize_formula(formula)))
+                continue
+            if child.name == "img" and not _formula_from_node(child):
+                flush_inlines()
+                media = _media_from_image(child)
+                if media:
+                    blocks.append(MediaBlock(media))
+                continue
         inlines.extend(_parse_inline_node(child, base_url=base_url))
     flush_inlines()
     return blocks
@@ -355,12 +363,13 @@ def _parse_figure(node: Tag) -> list[Block]:
 
 
 def _formula_from_node(node: Tag) -> str:
-    classes = set(_css_classes(node))
-    if "ztext-math" in classes:
+    if "ztext-math" in _css_classes(node) or (
+        node.name == "span" and node.get("data-eeimg") in ("1", "2")
+    ):
         for attribute in ("data-tex", "data-formula", "alt"):
-            value = node.get(attribute)
+            value = str(node.get(attribute) or "").strip()
             if value:
-                return str(value).strip()
+                return value
     if node.name == "img":
         for attribute in ("data-original", "data-actualsrc", "src"):
             source = str(node.get(attribute) or "")
@@ -369,6 +378,12 @@ def _formula_from_node(node: Tag) -> str:
             values = parse_qs(urlparse(source).query).get("tex", [])
             if values:
                 return values[0].strip()
+    return ""
+
+
+def _display_span_formula(node: Tag) -> str:
+    if node.name == "span" and node.get("data-eeimg") == "2":
+        return _formula_from_node(node)
     return ""
 
 
@@ -384,7 +399,7 @@ def _css_classes(node: Tag) -> tuple[str, ...]:
 def _first_formula(node: Tag) -> str:
     if own := _formula_from_node(node):
         return own
-    for candidate in node.find_all(class_="ztext-math"):
+    for candidate in node.select('.ztext-math, span[data-eeimg="2"]'):
         if formula := _formula_from_node(candidate):
             return formula
     return ""
@@ -398,7 +413,10 @@ def _is_display_formula_node(node: Tag) -> bool:
     ]
     if len(visible_children) != 1 or not isinstance(visible_children[0], Tag):
         return False
-    return bool(_formula_from_node(visible_children[0]))
+    child = visible_children[0]
+    if child.name == "span" and child.get("data-eeimg") == "1":
+        return False
+    return bool(_formula_from_node(child))
 
 
 def _media_from_image(image: Tag) -> MediaAsset | None:

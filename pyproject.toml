@@ -1,6 +1,6 @@
 [project]
 name = "zhihu-scraper"
-version = "4.0.0"
+version = "4.1.0"
 description = "本地优先、可测试的知乎内容归档工具"
 readme = "README.md"
 license = { text = "MIT" }

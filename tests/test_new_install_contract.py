@@ -93,7 +93,7 @@ class NewInstallContractTests(unittest.TestCase):
     def test_project_has_one_current_version_and_command_entry_point(self) -> None:
         project = tomllib.loads(self._read("pyproject.toml"))["project"]
 
-        self.assertEqual("4.0.0", project["version"])
+        self.assertEqual("4.1.0", project["version"])
         self.assertEqual(
             {"zhihu": "zhihu_scraper.cli:main"},
             project["scripts"],
