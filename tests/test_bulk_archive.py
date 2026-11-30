@@ -29,6 +29,20 @@ class Client:
                 ],
                 "paging": {"is_end": True},
             }
+        if path == "/api/v4/members/author":
+            return {"name": "示例作者"}
+        if path == "/api/v4/members/author/articles":
+            return {
+                "data": [
+                    {
+                        "id": 7,
+                        "title": "共同文章",
+                        "created": 1700000000,
+                        "updated": self.updated,
+                    }
+                ],
+                "paging": {"is_end": True},
+            }
         if path.endswith("/items"):
             return {
                 "data": [
@@ -115,3 +129,31 @@ def test_cli_link_file_continues_after_invalid_url(tmp_path: Path):
         )
     assert (output / "共同文章" / "共同文章.md").is_file()
     assert "example.org" in (output / "链接归档进度.md").read_text(encoding="utf-8")
+
+
+def test_author_cli_filters_share_body_with_collection(tmp_path: Path):
+    client = Client()
+    with patch("zhihu_scraper.facade._http_client", return_value=client):
+        assert (
+            run_cli(
+                [
+                    "fetch",
+                    "-o",
+                    str(tmp_path),
+                    "--no-media",
+                    "--type",
+                    "article",
+                    "--since",
+                    "2023-11-14",
+                    "--limit",
+                    "1",
+                    "https://www.zhihu.com/people/author",
+                    "https://www.zhihu.com/collection/1",
+                ],
+            )
+            == 0
+        )
+    assert client.requests.count("/api/v4/articles/7") == 1
+    assert "/api/v4/members/author/answers" not in client.requests
+    author_index = tmp_path / "作者" / "示例作者" / "示例作者.md"
+    assert "../../共同文章/共同文章.md" in author_index.read_text(encoding="utf-8")

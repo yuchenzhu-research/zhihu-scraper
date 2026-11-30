@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from .application import (
     BrowserFallbackUnavailableError,
 )
 from .browser import BrowserFallbackError
-from .bulk import BulkArchiveReport
+from .bulk import AuthorFilters, BulkArchiveReport
 from .comments import InvalidCommentPayloadError
 from .facade import ArchiveReport, archive_url, archive_urls, check_session, login_session
 from .http import InvalidResponseError, TransportError, ZhihuHttpError
@@ -64,6 +65,15 @@ def build_parser() -> argparse.ArgumentParser:
     fetch.add_argument("--from-file", type=Path, help="读取 UTF-8 链接清单，每行一个链接")
     fetch.add_argument("--incremental", action="store_true", help="单链接使用增量归档")
     fetch.add_argument("--refresh", action="store_true", help="本轮重新归档已保存的正文")
+    author = fetch.add_argument_group("作者主页筛选")
+    author.add_argument("--type", choices=("all", "article", "answer"), help="作品类型")
+    author.add_argument(
+        "--since", type=date.fromisoformat, metavar="YYYY-MM-DD", help="最早发布日期"
+    )
+    author.add_argument(
+        "--until", type=date.fromisoformat, metavar="YYYY-MM-DD", help="最晚发布日期"
+    )
+    author.add_argument("--limit", type=int, metavar="N", help="作者作品总条数上限")
     _settings_argument(fetch)
     output_options = fetch.add_argument_group("输出选项")
     output_options.add_argument("-o", "--output", type=Path, help="覆盖本次保存目录")
@@ -195,17 +205,35 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             )
         if not urls:
             raise ValueError("请提供知乎链接或非空的 --from-file 链接清单。")
+        kinds = tuple(_target_kind(url) for url in urls)
+        if (
+            any(
+                option is not None
+                for option in (arguments.type, arguments.since, arguments.until, arguments.limit)
+            )
+            and TargetKind.AUTHOR not in kinds
+        ):
+            raise ValueError("作品类型、日期和条数筛选需要作者主页链接。")
         if (
             len(urls) > 1
             or arguments.from_file is not None
             or arguments.incremental
             or arguments.refresh
-            or _is_collection_url(urls[0])
+            or kinds[0] in (TargetKind.COLLECTION, TargetKind.AUTHOR)
         ):
             if arguments.offset:
                 raise ValueError("非零 offset 仅支持单个问题链接。")
             bulk_report = archive_urls(
-                urls, settings, progress=_print_batch_progress, refresh=arguments.refresh
+                urls,
+                settings,
+                progress=_print_batch_progress,
+                refresh=arguments.refresh,
+                author_filters=AuthorFilters(
+                    kind=arguments.type or "all",
+                    since=arguments.since,
+                    until=arguments.until,
+                    limit=arguments.limit,
+                ),
             )
             _print_bulk_report(bulk_report)
             return int(bool(bulk_report.failures))
@@ -231,11 +259,11 @@ def main() -> None:
     raise SystemExit(run_cli())
 
 
-def _is_collection_url(url: str) -> bool:
+def _target_kind(url: str) -> TargetKind | None:
     try:
-        return route_zhihu_url(url).kind is TargetKind.COLLECTION
+        return route_zhihu_url(url).kind
     except UnsupportedZhihuUrlError:
-        return False
+        return None
 
 
 def _print_bulk_report(report: BulkArchiveReport) -> None:

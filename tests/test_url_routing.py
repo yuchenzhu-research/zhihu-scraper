@@ -85,9 +85,14 @@ class ZhihuUrlRoutingTests(unittest.TestCase):
         self.assertEqual("123", target.content_id)
         self.assertEqual("https://www.zhihu.com/collection/123", target.canonical_url)
 
+    def test_routes_public_author_profile(self):
+        target = route_zhihu_url("https://www.zhihu.com/people/Some-Author/?share=1")
+        self.assertEqual(TargetKind.AUTHOR, target.kind)
+        self.assertEqual("Some-Author", target.content_id)
+        self.assertEqual("https://www.zhihu.com/people/Some-Author", target.canonical_url)
+
     def test_rejected_zhihu_sections_explain_which_capability_is_unsupported(self):
         cases = (
-            ("https://www.zhihu.com/people/example", "作者主页"),
             ("https://www.zhihu.com/search?q=机器学习", "搜索结果"),
             ("https://www.zhihu.com/pin/123", "想法"),
             ("https://www.zhihu.com/market/paid_column/123", "盐选"),

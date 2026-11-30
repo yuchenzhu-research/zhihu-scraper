@@ -1,6 +1,7 @@
 """Local-first Zhihu archiving with one stable public interface."""
 
 from .application import ArchiveReport, BatchArchiveInterruptedError, BatchProgress
+from .bulk import AuthorFilters, BulkArchiveReport
 from .facade import (
     LoginReport,
     LoginTimeoutError,
@@ -15,6 +16,8 @@ from .settings import ArchiveSettings, BrowserFallback, load_settings
 
 __all__ = [
     "ArchiveReport",
+    "AuthorFilters",
+    "BulkArchiveReport",
     "BatchArchiveInterruptedError",
     "BatchProgress",
     "ArchiveSettings",

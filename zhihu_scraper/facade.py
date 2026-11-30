@@ -11,7 +11,7 @@ from pathlib import Path
 from .application import ArchiveReport, ArchiveSink, ArchiveWorkflow, BatchProgress, BrowserReader
 from .archive import LocalArchive
 from .browser import BrowserFallback
-from .bulk import BulkArchive, BulkArchiveReport
+from .bulk import AuthorFilters, BulkArchive, BulkArchiveReport
 from .http import (
     CookieDiagnostic,
     LoginStatus,
@@ -130,6 +130,7 @@ def archive_urls(
     *,
     progress: Callable[[BatchProgress], None] | None = None,
     refresh: bool = False,
+    author_filters: AuthorFilters | None = None,
 ) -> BulkArchiveReport:
     """Archive a list of Zhihu links into one shared archive directory."""
     effective = settings or ArchiveSettings()
@@ -138,7 +139,12 @@ def archive_urls(
     try:
         with build_workflow(effective, client=client, sink=storage, progress=progress) as workflow:
             return BulkArchive(
-                effective, client=client, archive=workflow.run, storage=storage, refresh=refresh
+                effective,
+                client=client,
+                archive=workflow.run,
+                storage=storage,
+                refresh=refresh,
+                author_filters=author_filters,
             ).run(urls)
     finally:
         client.close()

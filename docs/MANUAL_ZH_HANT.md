@@ -89,6 +89,8 @@ python -m playwright install chromium
 
 例如 `uv run zhihu fetch --from-file links.txt`。清單為 UTF-8，每行一個連結，可混合收藏夾、專欄和其他已支援的連結。單一專欄也可加 `--incremental`，將目錄寫入 `专栏/`，內文與收藏夾共用。重跑會保留既有內文、重試失敗項目並更新有變更的內文。結果與版本記錄分別寫入 `链接归档进度.md` 和 `归档状态.json`。需重新匯出正文時加 `--refresh`。
 
+封存作者的公開文章和回答時，可用 `uv run zhihu fetch --type article --since 2025-01-01 --limit 20 AUTHOR_URL`。類型支援 `all`、`article` 和 `answer`，`--since` 與 `--until` 依 UTC 發佈日期篩選（含邊界）。`--limit` 套用至依發佈日期由新到舊合併的結果。作者目錄位於 `作者/` 下，與同一輸出根目錄的收藏夾共用內文。
+
 <a name="login"></a>
 
 ## 登入與 Cookie

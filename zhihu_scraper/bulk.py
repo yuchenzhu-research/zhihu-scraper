@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Protocol
 
 from .application import ArchiveReport
 from .archive import ArchiveReceipt, LocalArchive, _atomic_write_text
 from .archive_state import ArchiveRevision, ArchiveState
+from .author_source import AuthorKind, AuthorSource
 from .catalog import CatalogEntry, write_catalog
 from .collection_source import CollectionSource
 from .domain import ArchiveTarget
@@ -27,6 +28,14 @@ from .urls import TargetKind, UnsupportedZhihuUrlError, ZhihuTarget, route_zhihu
 class BulkFailure:
     source: str
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorFilters:
+    kind: AuthorKind = "all"
+    since: date | None = None
+    until: date | None = None
+    limit: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +62,7 @@ class BulkArchive:
         archive: ArchiveRunner,
         storage: LocalArchive,
         refresh: bool = False,
+        author_filters: AuthorFilters | None = None,
     ) -> None:
         self._settings = settings
         self._client = client
@@ -60,6 +70,7 @@ class BulkArchive:
         self._existing = storage.existing_documents()
         self._state = ArchiveState(settings)
         self._refresh = refresh or settings.comments
+        self._author_filters = author_filters or AuthorFilters()
         self._completed: dict[tuple[str, str], tuple[ArchiveReceipt | None, str]] = {}
         self._saved = 0
         self._reused = 0
@@ -79,6 +90,8 @@ class BulkArchive:
                     receipts.append(self._collection(target))
                 elif target.kind is TargetKind.COLUMN:
                     receipts.append(self._column(target))
+                elif target.kind is TargetKind.AUTHOR:
+                    receipts.append(self._author(target))
                 elif (receipt := self._save(target)[0]) is not None:
                     receipts.append(receipt)
             except (AuthenticationError, RateLimitError, RetryWaitError):
@@ -117,11 +130,7 @@ class BulkArchive:
         collection = source.fetch(target.content_id)
         entries: list[CatalogEntry] = []
         for item in source.iter_items(target.content_id, page_size=self._settings.page_size):
-            receipt = None
-            status = "暂不支持或条目不可用"
-            if item.target is not None:
-                receipt, status = self._save(item.target, updated_at=item.updated_at)
-            entries.append(CatalogEntry(item.title, item.source_url, receipt, status))
+            entries.append(self._entry(item.title, item.source_url, item.target, item.updated_at))
         return write_catalog(
             self._settings,
             kind="collection",
@@ -143,9 +152,8 @@ class BulkArchive:
                 raise ValueError("专栏条目缺少有效的文章 ID。")
             article = route_zhihu_url(f"https://zhuanlan.zhihu.com/p/{identifier}")
             updated_at = _utc_datetime(item.get("updated") or item.get("updated_at"))
-            receipt, status = self._save(article, updated_at=updated_at)
             title = str(item.get("title") or article.canonical_url)
-            entries.append(CatalogEntry(title, article.canonical_url, receipt, status))
+            entries.append(self._entry(title, article.canonical_url, article, updated_at))
         return write_catalog(
             self._settings,
             kind="column",
@@ -154,6 +162,40 @@ class BulkArchive:
             source_url=target.canonical_url,
             entries=entries,
         )
+
+    def _author(self, target: ZhihuTarget) -> ArchiveReceipt:
+        limits = self._author_filters
+        author = AuthorSource(self._client).fetch_author(
+            target.content_id,
+            kind=limits.kind,
+            since=limits.since,
+            until=limits.until,
+            limit=limits.limit,
+            page_size=self._settings.page_size,
+        )
+        return write_catalog(
+            self._settings,
+            kind="author",
+            catalog_id=author.token,
+            title=author.title,
+            source_url=author.source_url,
+            entries=[
+                self._entry(item.title, item.target.canonical_url, item.target, item.updated_at)
+                for item in author.items
+            ],
+        )
+
+    def _entry(
+        self,
+        title: str,
+        source_url: str | None,
+        target: ZhihuTarget | None,
+        updated_at: datetime | None,
+    ) -> CatalogEntry:
+        if target is None:
+            return CatalogEntry(title, source_url, status="暂不支持或条目不可用")
+        receipt, status = self._save(target, updated_at=updated_at)
+        return CatalogEntry(title, source_url, receipt, status)
 
     def _save(
         self, target: ZhihuTarget, *, updated_at: datetime | None = None

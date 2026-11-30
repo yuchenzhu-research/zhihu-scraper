@@ -34,7 +34,7 @@ from .normalize import (
 from .settings import ArchiveSettings
 from .settings import BrowserFallback as BrowserFallbackMode
 from .source import InvalidZhihuPayloadError, extract_entity_payload
-from .urls import TargetKind, ZhihuTarget, route_zhihu_url
+from .urls import TargetKind, UnsupportedZhihuUrlError, ZhihuTarget, route_zhihu_url
 
 
 class ArchiveSink(Protocol):
@@ -205,6 +205,8 @@ class ArchiveWorkflow:
                 raise ValueError("非零 offset 仅支持问题链接。")
             if not self._settings.markdown or self._settings.html or self._settings.pdf:
                 raise ValueError("非零 offset 只支持 Markdown 片段，请关闭 HTML 和 PDF。")
+        if routed.kind in (TargetKind.COLLECTION, TargetKind.AUTHOR):
+            raise UnsupportedZhihuUrlError("收藏夹和作者主页请使用 archive_urls 批量入口。")
         try:
             target = self._collect(routed, offset=offset)
             if self._batch is not None:

@@ -34,8 +34,9 @@ Open the generated HTML or Markdown under `知乎归档/` in your current direct
 | Column | `zhihu.com/column/<column token>` | An index, accessible articles, and article navigation |
 | Standalone video | `zhihu.com/zvideo/<video ID>` | The video file, title, and description when available |
 | Collection | `zhihu.com/collection/<collection ID>` | Ordered article and answer archives shared across collections |
+| Author profile | `zhihu.com/people/<profile token>` | Public articles and answers, with type, publication date and count filters |
 
-Short answer links such as `zhihu.com/answer/<answer ID>` also work. Embedded Zhihu video cards are saved when the media is downloadable and kept as links otherwise. Author profiles, search results, short posts, column collections, and paid Yanxuan content are currently outside the supported scope.
+Short answer links such as `zhihu.com/answer/<answer ID>` also work. Embedded Zhihu video cards are saved when the media is downloadable and kept as links otherwise. Search results, short posts, column collections, and paid Yanxuan content are currently outside the supported scope.
 
 ## What the archive looks like
 

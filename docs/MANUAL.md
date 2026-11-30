@@ -89,6 +89,8 @@ Linux 上需要一并安装系统库时，使用 `python -m playwright install -
 
 例如 `uv run zhihu fetch --from-file links.txt`。清单为 UTF-8，每行一个链接，可混合收藏夹、专栏和其他已支持的链接。单个专栏也可加 `--incremental`，将目录写入 `专栏/`，正文与收藏夹共用。重跑同一清单会保留旧正文、重新尝试失败项并更新有改动的正文。结果见 `链接归档进度.md`，版本记录见 `归档状态.json`。需要重新导出正文时加 `--refresh`。
 
+归档作者的公开文章和回答时可用 `uv run zhihu fetch --type article --since 2025-01-01 --limit 20 AUTHOR_URL`。类型支持 `all`、`article` 和 `answer`，`--since` 与 `--until` 按 UTC 发布日期筛选（包含边界）。`--limit` 对按发布日期倒序合并后的结果生效。作者目录在 `作者/` 下，同一输出根目录与收藏夹共用正文。
+
 <a name="login"></a>
 
 ## 登录与 Cookie

@@ -19,6 +19,7 @@ class TargetKind(StrEnum):
     COLUMN = "column"
     VIDEO = "video"
     COLLECTION = "collection"
+    AUTHOR = "author"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,8 +117,15 @@ def route_zhihu_url(raw_url: str) -> ZhihuTarget:
                 content_id=collection_id,
                 canonical_url=f"https://www.zhihu.com/collection/{collection_id}",
             )
+        author_match = re.fullmatch(r"/people/([A-Za-z0-9_-]+)/?", parsed.path)
+        if author_match:
+            author_id = author_match.group(1)
+            return ZhihuTarget(
+                kind=TargetKind.AUTHOR,
+                content_id=author_id,
+                canonical_url=f"https://www.zhihu.com/people/{author_id}",
+            )
         unsupported_sections = (
-            ("/people/", "作者主页"),
             ("/search", "搜索结果"),
             ("/pin/", "想法"),
             ("/market/", "盐选内容"),
@@ -129,5 +137,5 @@ def route_zhihu_url(raw_url: str) -> ZhihuTarget:
             if parsed.path.startswith(prefix):
                 raise UnsupportedZhihuUrlError(f"{label}暂不支持：{raw_url}")
     raise UnsupportedZhihuUrlError(
-        f"当前阶段仅支持知乎文章、回答、问题、专栏和独立视频链接：{raw_url}"
+        f"仅支持知乎文章、回答、问题、专栏和独立视频，以及收藏夹和作者主页链接：{raw_url}"
     )

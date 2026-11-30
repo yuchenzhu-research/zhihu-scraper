@@ -89,6 +89,8 @@ Pass multiple collection URLs in one command, for example `uv run zhihu fetch --
 
 Run `uv run zhihu fetch --from-file links.txt` with one URL per line in a UTF-8 file. Collections, columns and other supported links can be mixed. Use `--incremental` for a single column to index it under `专栏/` and share article files with collections. Reruns retry failures and update changed documents while keeping existing copies for unavailable items. See `链接归档进度.md` for results and `归档状态.json` for revision metadata. Use `--refresh` to regenerate content.
 
+To archive an author's public posts, run `uv run zhihu fetch --type article --since 2025-01-01 --limit 20 AUTHOR_URL`. Choose `all`, `article`, or `answer`. `--since` and `--until` are inclusive UTC publication dates. `--limit` caps the combined list in newest-first order. Author indexes under `作者/` share the same articles and answers as collections in the output root.
+
 <a name="login"></a>
 
 ## Sign in and store cookies
