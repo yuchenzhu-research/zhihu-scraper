@@ -85,6 +85,8 @@ python -m playwright install chromium
 
 用 `uv run zhihu --help` 查看子指令，或用 `uv run zhihu fetch --help` 查看擷取參數。`init`、`login` 和 `check` 也各有 `--help`。
 
+一次可傳入多個收藏夾連結，例如 `uv run zhihu fetch --html COLLECTION_A COLLECTION_B`。在 `收藏夹/` 下開啟各夾目錄。同一輸出根目錄中的相同文章或回答共用一份內文；移動時請帶上整個封存根目錄。可存取的私密收藏夾使用已設定的登入工作階段。
+
 <a name="login"></a>
 
 ## 登入與 Cookie

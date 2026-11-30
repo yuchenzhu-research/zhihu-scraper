@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from .application import ArchiveReport, ArchiveSink, ArchiveWorkflow, BatchProgress, BrowserReader
 from .archive import LocalArchive
 from .browser import BrowserFallback
+from .bulk import BulkArchive, BulkArchiveReport
 from .http import (
     CookieDiagnostic,
     LoginStatus,
@@ -123,6 +124,25 @@ def archive_url(
         workflow.close()
 
 
+def archive_urls(
+    urls: Iterable[str],
+    settings: ArchiveSettings | None = None,
+    *,
+    progress: Callable[[BatchProgress], None] | None = None,
+) -> BulkArchiveReport:
+    """Archive multiple collections into one shared archive directory."""
+    effective = settings or ArchiveSettings()
+    storage = LocalArchive.from_settings(effective)
+    client = _http_client(effective, _configured_cookies(effective))
+    try:
+        with build_workflow(effective, client=client, sink=storage, progress=progress) as workflow:
+            return BulkArchive(effective, client=client, archive=workflow.run, storage=storage).run(
+                urls
+            )
+    finally:
+        client.close()
+
+
 def build_workflow(
     settings: ArchiveSettings,
     *,
@@ -139,14 +159,7 @@ def build_workflow(
     )
     archive_sink = sink if sink is not None else LocalArchive.from_settings(settings)
     configured_cookies = dict(cookies) if cookies is not None else _configured_cookies(settings)
-    http_client = client or ZhihuHttpClient(
-        cookies=configured_cookies,
-        proxy=settings.proxy,
-        max_retries=settings.retries,
-        timeout=settings.timeout,
-        request_interval=settings.request_interval,
-        request_jitter=settings.request_jitter,
-    )
+    http_client = client or _http_client(settings, configured_cookies)
     if browser_factory is None and settings.browser_fallback is not BrowserFallbackMode.NEVER:
 
         def configured_browser() -> BrowserFallback:
@@ -206,6 +219,17 @@ def _configured_cookies(settings: ArchiveSettings) -> dict[str, str]:
     return load_cookies(settings.cookie_file)
 
 
+def _http_client(settings: ArchiveSettings, cookies: Mapping[str, str]) -> ZhihuHttpClient:
+    return ZhihuHttpClient(
+        cookies=cookies,
+        proxy=settings.proxy,
+        max_retries=settings.retries,
+        timeout=settings.timeout,
+        request_interval=settings.request_interval,
+        request_jitter=settings.request_jitter,
+    )
+
+
 __all__ = [
     "ArchiveReport",
     "ArchiveSettings",
@@ -213,6 +237,7 @@ __all__ = [
     "LoginReport",
     "LoginTimeoutError",
     "archive_url",
+    "archive_urls",
     "build_workflow",
     "check_session",
     "login_session",

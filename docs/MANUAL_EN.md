@@ -85,6 +85,8 @@ Options can be combined, as in `uv run zhihu fetch --html --comments "URL"`. Wit
 
 Run `uv run zhihu --help` to see the available commands, or `uv run zhihu fetch --help` for all fetch options. The `init`, `login`, and `check` commands also accept `--help`.
 
+Pass multiple collection URLs in one command, for example `uv run zhihu fetch --html COLLECTION_A COLLECTION_B`. Open the individual indexes under `收藏夹/`. Identical articles and answers share one copy within the output root. Move the whole root to keep the links working. Access to private collections uses the configured login session.
+
 <a name="login"></a>
 
 ## Sign in and store cookies

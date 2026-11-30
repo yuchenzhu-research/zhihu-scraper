@@ -18,6 +18,7 @@ class TargetKind(StrEnum):
     QUESTION = "question"
     COLUMN = "column"
     VIDEO = "video"
+    COLLECTION = "collection"
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,9 +108,16 @@ def route_zhihu_url(raw_url: str) -> ZhihuTarget:
                 content_id=video_id,
                 canonical_url=f"https://www.zhihu.com/zvideo/{video_id}",
             )
+        collection_match = re.fullmatch(r"/collection/(\d+)/?", parsed.path)
+        if collection_match:
+            collection_id = collection_match.group(1)
+            return ZhihuTarget(
+                kind=TargetKind.COLLECTION,
+                content_id=collection_id,
+                canonical_url=f"https://www.zhihu.com/collection/{collection_id}",
+            )
         unsupported_sections = (
             ("/people/", "作者主页"),
-            ("/collection/", "收藏夹"),
             ("/search", "搜索结果"),
             ("/pin/", "想法"),
             ("/market/", "盐选内容"),

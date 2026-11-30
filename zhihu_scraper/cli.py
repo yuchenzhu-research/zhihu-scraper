@@ -16,8 +16,9 @@ from .application import (
     BrowserFallbackUnavailableError,
 )
 from .browser import BrowserFallbackError
+from .bulk import BulkArchiveReport
 from .comments import InvalidCommentPayloadError
-from .facade import ArchiveReport, archive_url, check_session, login_session
+from .facade import ArchiveReport, archive_url, archive_urls, check_session, login_session
 from .http import InvalidResponseError, TransportError, ZhihuHttpError
 from .normalize import NormalizationError
 from .pdf_export import PdfExportError
@@ -30,6 +31,7 @@ from .settings import (
     load_settings,
 )
 from .source import InvalidZhihuPayloadError
+from .urls import TargetKind, UnsupportedZhihuUrlError, route_zhihu_url
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,8 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
 
-    fetch = subcommands.add_parser("fetch", help="抓取并归档一个知乎链接")
-    fetch.add_argument("url", help="知乎文章、回答、问题、专栏或 zvideo 链接")
+    fetch = subcommands.add_parser("fetch", help="抓取并归档知乎链接")
+    fetch.add_argument("url", nargs="+", help="知乎链接，可一次传入多个收藏夹链接")
     _settings_argument(fetch)
     output_options = fetch.add_argument_group("输出选项")
     output_options.add_argument("-o", "--output", type=Path, help="覆盖本次保存目录")
@@ -181,8 +183,15 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
         if arguments.cdp is not None:
             settings = replace(settings, cdp_url=arguments.cdp)
 
+        urls = arguments.url
+        if len(urls) > 1 or _is_collection_url(urls[0]):
+            if arguments.offset:
+                raise ValueError("非零 offset 仅支持单个问题链接。")
+            bulk_report = archive_urls(urls, settings, progress=_print_batch_progress)
+            _print_bulk_report(bulk_report)
+            return int(bool(bulk_report.failures))
         report = archive_url(
-            arguments.url, settings, progress=_print_batch_progress, offset=arguments.offset
+            urls[0], settings, progress=_print_batch_progress, offset=arguments.offset
         )
         _print_archive_report(report)
         return 0
@@ -201,6 +210,23 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
 
 def main() -> None:
     raise SystemExit(run_cli())
+
+
+def _is_collection_url(url: str) -> bool:
+    try:
+        return route_zhihu_url(url).kind is TargetKind.COLLECTION
+    except UnsupportedZhihuUrlError:
+        return False
+
+
+def _print_bulk_report(report: BulkArchiveReport) -> None:
+    for receipt in report.receipts:
+        for path in (receipt.markdown_path, receipt.html_path, receipt.pdf_path):
+            if path is not None:
+                print(f"归档：{path}")
+    print(f"已保存 {report.saved} 项，复用 {report.reused} 项，失败 {len(report.failures)} 项。")
+    for failure in report.failures:
+        print(f"- {failure.source}：{failure.reason}", file=sys.stderr)
 
 
 def _describe_batch_cause(cause: BaseException) -> str:

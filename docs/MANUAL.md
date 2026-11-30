@@ -85,6 +85,8 @@ Linux 上需要一并安装系统库时，使用 `python -m playwright install -
 
 用 `uv run zhihu --help` 查看入口命令，用 `uv run zhihu fetch --help` 查看全部抓取参数。`init`、`login` 和 `check` 也各自支持 `--help`。
 
+一次可传入多个收藏夹链接，例如 `uv run zhihu fetch --html COLLECTION_A COLLECTION_B`。在 `收藏夹/` 下打开各夹目录。同一个输出根目录内，相同文章或回答共用一份正文；移动时请带上整个归档根目录。可访问的私密收藏夹使用已配置的登录会话。
+
 <a name="login"></a>
 
 ## 登录与 Cookie

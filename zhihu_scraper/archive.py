@@ -113,6 +113,30 @@ class LocalArchive:
             return self._archive_column(target)
         return self._archive_standalone(target)
 
+    def existing_documents(self) -> dict[tuple[str, str], ArchiveReceipt]:
+        """Find complete standalone exports for the requested formats at this root."""
+        found: dict[tuple[str, str], ArchiveReceipt] = {}
+        if not self._root.is_dir():
+            return found
+        for directory in sorted(self._root.iterdir()):
+            if not directory.is_dir() or directory.is_symlink():
+                continue
+            names = _DocumentNames(directory)
+            for identity, stem in names.existing.items():
+                if identity[0] not in (TargetKind.ARTICLE, TargetKind.ANSWER, TargetKind.VIDEO):
+                    continue
+                markdown = directory / f"{stem}.md" if self._markdown else None
+                html = directory / f"{stem}.html" if self._html else None
+                pdf = directory / f"{stem}.pdf" if self._pdf else None
+                if all(
+                    path is None or (path.is_file() and not path.is_symlink())
+                    for path in (markdown, html, pdf)
+                ):
+                    found.setdefault(
+                        identity, ArchiveReceipt(directory, markdown, html, pdf_path=pdf)
+                    )
+        return found
+
     def begin_batch(
         self, target: ColumnArchive | QuestionArchive, *, offset: int = 0
     ) -> LocalArchiveBatch:
@@ -864,7 +888,7 @@ class _DocumentNames:
         documents = sorted(directory.iterdir()) if directory.is_dir() else []
         groups: dict[str, list[tuple[Path, tuple[str, str] | None]]] = {}
         self.identities: set[tuple[str, str]] = set()
-        self._existing: dict[tuple[str, str], str] = {}
+        self.existing: dict[tuple[str, str], str] = {}
         self.answer_fragments: dict[str, tuple[str, Path]] = {}
         progress_names: set[str] = set()
         for document in documents:
@@ -902,11 +926,11 @@ class _DocumentNames:
                 and document.stem.casefold() not in progress_names
                 and all(owner == identity for _, owner in group)
             ):
-                self._existing.setdefault(identity, document.stem)
+                self.existing.setdefault(identity, document.stem)
 
     def name_for(self, *, title: str, source_url: str, target_type: str, target_id: str) -> str:
         identity = _source_identity(source_url, _source_label(target_type))
-        if existing := self._existing.get(identity):
+        if existing := self.existing.get(identity):
             self._validate(existing)
             return existing
         name = safe_filename(title, max_utf16=self._max_utf16)
@@ -920,7 +944,7 @@ class _DocumentNames:
             counter += 1
         self._validate(name)
         self._used.add(name.casefold())
-        self._existing[identity] = name
+        self.existing[identity] = name
         return name
 
     def _validate(self, name: str) -> None:

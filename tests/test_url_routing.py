@@ -79,10 +79,15 @@ class ZhihuUrlRoutingTests(unittest.TestCase):
             target.canonical_url,
         )
 
+    def test_routes_a_collection_and_strips_share_parameters(self):
+        target = route_zhihu_url("https://www.zhihu.com/collection/123/?utm_source=share")
+        self.assertEqual(TargetKind.COLLECTION, target.kind)
+        self.assertEqual("123", target.content_id)
+        self.assertEqual("https://www.zhihu.com/collection/123", target.canonical_url)
+
     def test_rejected_zhihu_sections_explain_which_capability_is_unsupported(self):
         cases = (
             ("https://www.zhihu.com/people/example", "作者主页"),
-            ("https://www.zhihu.com/collection/123", "收藏夹"),
             ("https://www.zhihu.com/search?q=机器学习", "搜索结果"),
             ("https://www.zhihu.com/pin/123", "想法"),
             ("https://www.zhihu.com/market/paid_column/123", "盐选"),
